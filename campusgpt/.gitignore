@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Environment variables & secrets
+.env
+backend/.env
+frontend/.env
+frontend/.env.local
+
+# Node / Vite
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+*.log
+
+# Local generated artifacts & runtime logs
+backend/storage/feedback.jsonl
+backend/storage/evaluation_report.json
+backend/storage/*.index
+backend/storage/chunks_metadata.json
+backend/storage/ingestion_manifest.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -107,8 +107,8 @@ class FAISSVectorStore:
             q = q.reshape(1, -1)
         faiss.normalize_L2(q)
 
-        # Fetch wider candidate pool when filtering by document filename
-        search_k = min(len(self.chunks), top_k * 4 if document_filter else top_k)
+        # Search all chunks when filtering by document so smaller PDFs are never dropped
+        search_k = len(self.chunks) if document_filter else min(len(self.chunks), top_k)
         scores, indices = self.index.search(q, search_k)
 
         results: list[tuple[int, float]] = []

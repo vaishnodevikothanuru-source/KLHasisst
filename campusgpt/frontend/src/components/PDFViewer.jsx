@@ -24,17 +24,18 @@ export default function PDFViewer({
 }) {
   const canvasRef = useRef(null);
   const renderTaskRef = useRef(null);
+  const activePdfRef = useRef(null);
 
   const [selectedDoc, setSelectedDoc] = useState('');
   const [pdfDoc, setPdfDoc] = useState(null);
   const [numPages, setNumPages] = useState(0);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageInput, setPageInput] = useState('1');
-  const [scale, setScale] = useState(1.15);
+  const [scale, setScale] = useState(1.1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Sync selected document & page whenever user clicks a citation
+  // Sync selected document & page whenever user clicks a citation (including re-clicking the same citation)
   useEffect(() => {
     if (activeCitation?.document) {
       setSelectedDoc(activeCitation.document);
@@ -42,10 +43,21 @@ export default function PDFViewer({
         setPageNumber(activeCitation.page);
         setPageInput(String(activeCitation.page));
       }
-    } else if (!selectedDoc && documents.length > 0) {
-      setSelectedDoc(documents[0].filename);
     }
-  }, [activeCitation, documents, selectedDoc]);
+  }, [activeCitation?.document, activeCitation?.page, activeCitation?.requestedAt]);
+
+  // Keep a valid default document selected when available
+  useEffect(() => {
+    if (documents.length === 0) {
+      setSelectedDoc('');
+      return;
+    }
+    if (!selectedDoc || !documents.some((doc) => doc.filename === selectedDoc)) {
+      if (!activeCitation?.document) {
+        setSelectedDoc(documents[0].filename);
+      }
+    }
+  }, [documents, selectedDoc, activeCitation?.document]);
 
   // Load PDF document when viewer is open & filename changes
   useEffect(() => {
@@ -54,6 +66,13 @@ export default function PDFViewer({
     let cancelled = false;
     setLoading(true);
     setError('');
+
+    if (activePdfRef.current) {
+      activePdfRef.current.destroy?.();
+      activePdfRef.current = null;
+      setPdfDoc(null);
+      setNumPages(0);
+    }
 
     const url = getDocumentUrl(selectedDoc);
     const loadingTask = pdfjsLib.getDocument(url);
@@ -64,6 +83,7 @@ export default function PDFViewer({
           loadedPdf.destroy?.();
           return;
         }
+        activePdfRef.current = loadedPdf;
         setPdfDoc(loadedPdf);
         setNumPages(loadedPdf.numPages);
         setPageNumber((prev) => Math.min(Math.max(1, prev), loadedPdf.numPages));
@@ -83,47 +103,68 @@ export default function PDFViewer({
     };
   }, [open, selectedDoc]);
 
+  // Destroy loaded PDF on unmount
+  useEffect(() => {
+    return () => {
+      renderTaskRef.current?.cancel?.();
+      activePdfRef.current?.destroy?.();
+      activePdfRef.current = null;
+    };
+  }, []);
+
   // Render active page to canvas
   useEffect(() => {
     if (!open || !pdfDoc || !canvasRef.current) return undefined;
 
     let cancelled = false;
+    if (renderTaskRef.current) {
+      renderTaskRef.current.cancel();
+      renderTaskRef.current = null;
+    }
+
     const safePage = Math.min(Math.max(1, pageNumber), pdfDoc.numPages);
     setPageInput(String(safePage));
 
-    pdfDoc.getPage(safePage).then((page) => {
-      if (cancelled || !canvasRef.current) return;
+    pdfDoc
+      .getPage(safePage)
+      .then((page) => {
+        if (cancelled || !canvasRef.current) return;
 
-      const viewport = page.getViewport({ scale });
-      const canvas = canvasRef.current;
-      const context = canvas.getContext('2d');
-      const outputScale = window.devicePixelRatio || 1;
+        const viewport = page.getViewport({ scale });
+        const canvas = canvasRef.current;
+        const context = canvas.getContext('2d');
+        if (!context) return;
+        const outputScale = window.devicePixelRatio || 1;
 
-      canvas.width = Math.floor(viewport.width * outputScale);
-      canvas.height = Math.floor(viewport.height * outputScale);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
+        canvas.width = Math.floor(viewport.width * outputScale);
+        canvas.height = Math.floor(viewport.height * outputScale);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
 
-      if (renderTaskRef.current) {
-        renderTaskRef.current.cancel();
-      }
+        const task = page.render({
+          canvasContext: context,
+          transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null,
+          viewport,
+        });
+        renderTaskRef.current = task;
 
-      const task = page.render({
-        canvasContext: context,
-        transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null,
-        viewport,
+        task.promise.catch((err) => {
+          if (!cancelled && err?.name !== 'RenderingCancelledException') {
+            setError(err?.message || `Failed to render page ${safePage}.`);
+          }
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err?.message || `Failed to load page ${safePage}.`);
+        }
       });
-      renderTaskRef.current = task;
-
-      task.promise.catch(() => {
-        // Render cancellations happen cleanly on rapid page/zoom changes
-      });
-    });
 
     return () => {
       cancelled = true;
       if (renderTaskRef.current) {
         renderTaskRef.current.cancel();
+        renderTaskRef.current = null;
       }
     };
   }, [open, pdfDoc, pageNumber, scale]);
@@ -155,7 +196,11 @@ export default function PDFViewer({
               className="text-xs font-semibold bg-slate-100 dark:bg-navy-800 text-slate-800 dark:text-slate-100 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 truncate max-w-[210px] focus:outline-none"
             >
               {documents.map((doc) => (
-                <option key={doc.filename} value={doc.filename}>
+                <option
+                  key={doc.filename}
+                  value={doc.filename}
+                  className="bg-white dark:bg-navy-900 text-slate-900 dark:text-slate-100"
+                >
                   {doc.filename}
                 </option>
               ))}
@@ -175,6 +220,7 @@ export default function PDFViewer({
               rel="noreferrer"
               className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/5"
               title="Open PDF in new tab"
+              aria-label="Open PDF in new tab"
             >
               <ExternalLink className="w-4 h-4" />
             </a>
@@ -262,9 +308,9 @@ export default function PDFViewer({
       )}
 
       {/* PDF canvas area */}
-      <div className="flex-1 overflow-auto p-4 flex justify-center items-start">
+      <div className="flex-1 overflow-auto p-4 flex flex-col">
         {documents.length === 0 ? (
-          <div className="my-auto text-center max-w-xs p-6 rounded-2xl glass-panel">
+          <div className="m-auto text-center max-w-xs p-6 rounded-2xl glass-panel">
             <FileText className="w-10 h-10 mx-auto text-slate-400 mb-3" />
             <h3 className="text-sm font-semibold text-slate-800 dark:text-white">
               No PDFs Uploaded Yet
@@ -275,20 +321,22 @@ export default function PDFViewer({
             </p>
           </div>
         ) : loading ? (
-          <div className="my-auto flex flex-col items-center gap-2 text-slate-500 dark:text-slate-400">
+          <div className="m-auto flex flex-col items-center gap-2 text-slate-500 dark:text-slate-400">
             <Loader2 className="w-6 h-6 animate-spin text-violet-500" />
             <span className="text-xs">Rendering {selectedDoc}...</span>
           </div>
         ) : error ? (
-          <div className="my-auto text-center max-w-xs p-5 rounded-2xl bg-rose-500/10 border border-rose-500/25">
+          <div className="m-auto text-center max-w-xs p-5 rounded-2xl bg-rose-500/10 border border-rose-500/25">
             <AlertCircle className="w-8 h-8 mx-auto text-rose-500 mb-2" />
             <div className="text-xs font-medium text-rose-700 dark:text-rose-200">{error}</div>
           </div>
         ) : (
-          <canvas
-            ref={canvasRef}
-            className="rounded-lg shadow-xl border border-slate-300/60 dark:border-white/10 bg-white max-w-full"
-          />
+          <div className="mx-auto shrink-0">
+            <canvas
+              ref={canvasRef}
+              className="rounded-lg shadow-xl border border-slate-300/60 dark:border-white/10 bg-white block"
+            />
+          </div>
         )}
       </div>
     </aside>

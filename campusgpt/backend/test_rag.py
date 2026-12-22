@@ -1,8 +1,6 @@
-"""Evaluation script sending the 10 sample/official test queries + 5 robustness queries through the real RAG pipeline.
+"""Evaluation script sending the 10 official test queries + 5 robustness queries through the real RAG pipeline.
 
-IMPORTANT:
-Replace OFFICIAL_TEST_QUERIES below with the exact 10 official queries from your
-Problem Statement PDF once placed in backend/data/. No answers are hardcoded.
+No answers are hardcoded — every query is executed live against the indexed PDF and LLM.
 """
 
 from __future__ import annotations
@@ -14,58 +12,57 @@ from pathlib import Path
 
 from rag_pipeline import RAGPipeline
 
-# Default queries taken from the prompt's example list.
-# Update with exact Problem Statement PDF queries once available.
+# Exact 10 official test queries from the GENesis AI 1.0 Hackathon handout.
 OFFICIAL_TEST_QUERIES = [
     {
         "id": "Q01",
-        "category": "official_or_example",
-        "question": "What is the minimum attendance requirement?",
+        "category": "official",
+        "question": "What is the minimum attendance needed for course promotion and to write the semester-end exam?",
     },
     {
         "id": "Q02",
-        "category": "official_or_example",
-        "question": "I have 78% attendance due to a medical emergency. Can I write my examination?",
+        "category": "official",
+        "question": "I have 78% attendance because of a medical emergency. Can I write the semester-end exam, what must I do, and will I get attendance marks?",
     },
     {
         "id": "Q03",
-        "category": "official_or_example",
-        "question": "What is the Semester-In and Semester-End marks distribution?",
+        "category": "official",
+        "question": "In the College of Engineering, how are marks split between Semester-In and Semester-End evaluation, and what is needed to pass?",
     },
     {
         "id": "Q04",
-        "category": "official_or_example",
-        "question": "Explain absolute and relative grading.",
+        "category": "official",
+        "question": "Under absolute grading, what letter grade and grade point does 72% get? When can relative grading be used?",
     },
     {
         "id": "Q05",
-        "category": "official_or_example",
-        "question": "What CGPA is required for First Class with Distinction?",
+        "category": "official",
+        "question": "What are the conditions for First Class with Distinction, and does taking a supplementary exam affect it?",
     },
     {
         "id": "Q06",
-        "category": "official_or_example",
-        "question": "Can I take betterment and still obtain Honors?",
+        "category": "official",
+        "question": "Who is eligible for a betterment exam, and how does it affect an Honors degree?",
     },
     {
         "id": "Q07",
-        "category": "official_or_example",
-        "question": "What are the semester credit limits?",
+        "category": "official",
+        "question": "What is the maximum number of credits I can register for in a regular semester and in the summer term?",
     },
     {
         "id": "Q08",
-        "category": "official_or_example",
-        "question": "What is the difference between Minor and Double Major?",
+        "category": "official",
+        "question": "What is the difference between a Minor degree and a Double Major in additional credits required?",
     },
     {
         "id": "Q09",
-        "category": "official_or_example",
-        "question": "What happens if a student is caught copying in an examination?",
+        "category": "official",
+        "question": "What are the penalties for copying from unauthorised material and for impersonation in an examination?",
     },
     {
         "id": "Q10",
-        "category": "official_or_example",
-        "question": "What are the eligibility requirements for branch transfer?",
+        "category": "official",
+        "question": "Can I change my branch? Who is eligible, and from which semester does the change take effect?",
     },
 ]
 

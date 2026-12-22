@@ -1,8 +1,33 @@
 import React from 'react';
 import { FileText, Menu, RefreshCw, Trash2 } from 'lucide-react';
 
+const STATUS_CONFIG = {
+  connecting: {
+    pill: 'bg-slate-100 dark:bg-white/5 text-slate-500 border-slate-200 dark:border-white/10',
+    dot: 'bg-slate-400 animate-pulse',
+    label: () => 'Connecting...',
+  },
+  offline: {
+    pill: 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25',
+    dot: 'bg-rose-500',
+    label: () => 'Backend offline',
+  },
+  degraded: {
+    pill: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25',
+    dot: 'bg-amber-500',
+    label: (health) => (health?.index_loaded ? 'API key needed' : 'Documents not indexed'),
+  },
+  online: {
+    pill: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
+    dot: 'bg-emerald-500',
+    label: (health) => `${health?.total_chunks ?? 0} chunks indexed`,
+  },
+};
+
 export default function Header({
   health,
+  backendState = 'connecting',
+  statusRefreshing = false,
   hasMessages,
   pdfOpen,
   onOpenSidebar,
@@ -10,14 +35,7 @@ export default function Header({
   onTogglePdf,
   onRefreshHealth,
 }) {
-  const ready = health?.status === 'ok';
-  const statusLabel = !health
-    ? 'Connecting...'
-    : ready
-      ? `${health.total_chunks} chunks indexed`
-      : health.index_loaded
-        ? 'API key needed'
-        : 'Documents not indexed';
+  const status = STATUS_CONFIG[backendState] || STATUS_CONFIG.connecting;
 
   return (
     <header className="shrink-0 h-16 px-4 lg:px-6 flex items-center justify-between gap-3 border-b border-slate-200/80 dark:border-white/[0.07] bg-white/75 dark:bg-navy-950/75 backdrop-blur-xl">
@@ -37,30 +55,21 @@ export default function Header({
           </h1>
           <div className="flex items-center gap-2 mt-0.5">
             <span
-              className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border ${
-                !health
-                  ? 'bg-slate-100 dark:bg-white/5 text-slate-500 border-slate-200 dark:border-white/10'
-                  : ready
-                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
-                    : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25'
-              }`}
-              title={health?.detail || 'Backend RAG status'}
+              className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border ${status.pill}`}
+              title={health?.detail || (backendState === 'offline' ? 'Could not reach FastAPI server on port 8000.' : 'Backend RAG status')}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  !health ? 'bg-slate-400' : ready ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
-              />
-              {statusLabel}
+              <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
+              {status.label(health)}
             </span>
             <button
               type="button"
               onClick={onRefreshHealth}
-              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5 rounded transition-colors"
+              disabled={statusRefreshing}
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5 rounded transition-colors disabled:opacity-50"
               title="Refresh backend status"
               aria-label="Refresh backend status"
             >
-              <RefreshCw className="w-3 h-3" />
+              <RefreshCw className={`w-3 h-3 ${statusRefreshing ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
@@ -74,6 +83,7 @@ export default function Header({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
               text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/10
               hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+            title="Clear current conversation"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Clear</span>

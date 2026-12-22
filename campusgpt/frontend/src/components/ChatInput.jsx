@@ -12,6 +12,8 @@ export default function ChatInput({
   onDocumentFilterChange,
 }) {
   const textareaRef = useRef(null);
+  const trimmedLen = value.trim().length;
+  const canSubmit = !isLoading && trimmedLen >= 2;
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -21,11 +23,10 @@ export default function ChatInput({
   }, [value]);
 
   const handleKeyDown = (e) => {
+    if (e.nativeEvent?.isComposing) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (!isLoading && value.trim()) {
-        onSubmit();
-      }
+      if (canSubmit) onSubmit();
     }
   };
 
@@ -35,7 +36,7 @@ export default function ChatInput({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!isLoading && value.trim()) onSubmit();
+            if (canSubmit) onSubmit();
           }}
           className="relative rounded-2xl glass-panel border border-slate-200 dark:border-white/[0.11] shadow-panel focus-within:border-violet-500/60 focus-within:ring-2 focus-within:ring-violet-500/15 transition-all"
         >
@@ -46,7 +47,7 @@ export default function ChatInput({
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Ask anything about your academic regulations..."
-            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-12 text-[14.5px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none max-h-40"
+            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-11 text-[14.5px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none max-h-40"
           />
 
           <div className="absolute bottom-2.5 left-3 right-2.5 flex items-center justify-between gap-2">
@@ -57,12 +58,18 @@ export default function ChatInput({
                   <select
                     value={documentFilter}
                     onChange={(e) => onDocumentFilterChange(e.target.value)}
-                    className="bg-transparent focus:outline-none truncate max-w-full cursor-pointer"
+                    className="bg-transparent focus:outline-none truncate max-w-full cursor-pointer text-slate-700 dark:text-slate-200"
                     aria-label="Filter source document"
                   >
-                    <option value="">All PDFs ({documents.length})</option>
+                    <option value="" className="bg-white dark:bg-navy-900 text-slate-900 dark:text-slate-100">
+                      All PDFs ({documents.length})
+                    </option>
                     {documents.map((doc) => (
-                      <option key={doc.filename} value={doc.filename}>
+                      <option
+                        key={doc.filename}
+                        value={doc.filename}
+                        className="bg-white dark:bg-navy-900 text-slate-900 dark:text-slate-100"
+                      >
                         {doc.filename}
                       </option>
                     ))}
@@ -70,7 +77,7 @@ export default function ChatInput({
                 </label>
               )}
               <span className="hidden sm:inline text-[11px] text-slate-400 dark:text-slate-500">
-                Enter to send • Shift+Enter for new line
+                {trimmedLen === 1 ? 'Enter at least 2 characters' : 'Enter to send • Shift+Enter for new line'}
               </span>
             </div>
 
@@ -87,7 +94,7 @@ export default function ChatInput({
             ) : (
               <button
                 type="submit"
-                disabled={!value.trim()}
+                disabled={!canSubmit}
                 className="inline-flex items-center justify-center w-8 h-8 rounded-xl
                   bg-gradient-to-br from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500
                   disabled:opacity-40 disabled:cursor-not-allowed text-white transition-all shadow-sm"

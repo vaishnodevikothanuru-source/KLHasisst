@@ -60,6 +60,11 @@ export const SUGGESTED_QUESTIONS = [
     category: 'Credits',
   },
   {
+    title: 'Marks distribution',
+    question: 'What is the Semester-In and Semester-End marks distribution?',
+    category: 'Examination',
+  },
+  {
     title: 'Branch transfer',
     question: 'How does branch transfer work?',
     category: 'Policies',

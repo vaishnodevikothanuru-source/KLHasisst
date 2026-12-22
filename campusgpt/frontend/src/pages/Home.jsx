@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import ChatInput from '../components/ChatInput.jsx';
 import ChatWindow from '../components/ChatWindow.jsx';
 import Header from '../components/Header.jsx';
-import PDFViewer from '../components/PDFViewer.jsx';
 import Sidebar from '../components/Sidebar.jsx';
+
+const PDFViewer = lazy(() => import('../components/PDFViewer.jsx'));
 import {
   askQuestion,
   fetchDocuments,
@@ -24,7 +25,13 @@ function loadSavedConversations() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((c) => c && typeof c === 'object' && Array.isArray(c.messages))
+      .map((c) => ({
+        ...c,
+        messages: c.messages.map(({ isStreaming, ...rest }) => rest),
+      }));
   } catch {
     return [];
   }
@@ -32,8 +39,12 @@ function loadSavedConversations() {
 
 export default function Home() {
   const [darkMode, setDarkMode] = useState(() => {
-    const saved = localStorage.getItem(THEME_KEY);
-    return saved ? saved === 'dark' : true;
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      return saved ? saved === 'dark' : true;
+    } catch {
+      return true;
+    }
   });
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -41,6 +52,8 @@ export default function Home() {
   const [activeCitation, setActiveCitation] = useState(null);
 
   const [health, setHealth] = useState(null);
+  const [backendState, setBackendState] = useState('connecting'); // connecting | online | degraded | offline
+  const [statusRefreshing, setStatusRefreshing] = useState(false);
   const [documents, setDocuments] = useState([]);
   const [documentFilter, setDocumentFilter] = useState('');
 
@@ -60,7 +73,11 @@ export default function Home() {
     const root = document.documentElement;
     if (darkMode) root.classList.add('dark');
     else root.classList.remove('dark');
-    localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
+    try {
+      localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage errors
+    }
   }, [darkMode]);
 
   // Persist conversation history (without transient streaming flags)
@@ -76,13 +93,35 @@ export default function Home() {
     }
   }, [conversations]);
 
+  // Abort any active stream on unmount
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const stopActiveStream = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setIsLoading(false);
+  }, []);
+
   const refreshStatus = useCallback(async () => {
+    setStatusRefreshing(true);
     try {
       const [h, d] = await Promise.all([fetchHealth(), fetchDocuments()]);
+      const docs = Array.isArray(d?.documents) ? d.documents : [];
       setHealth(h);
-      setDocuments(d.documents || []);
+      setDocuments(docs);
+      setDocumentFilter((prev) => (prev && docs.some((doc) => doc.filename === prev) ? prev : ''));
+      setBackendState(h?.status === 'ok' ? 'online' : 'degraded');
     } catch {
       setHealth(null);
+      setBackendState('offline');
+    } finally {
+      setStatusRefreshing(false);
     }
   }, []);
 
@@ -91,29 +130,36 @@ export default function Home() {
   }, [refreshStatus]);
 
   const handleNewChat = () => {
-    abortRef.current?.abort();
-    setIsLoading(false);
+    stopActiveStream();
     setActiveConversationId(null);
     setInputValue('');
   };
 
+  const handleSelectConversation = (id) => {
+    if (id !== activeConversationId) {
+      stopActiveStream();
+    }
+    setActiveConversationId(id);
+    setInputValue('');
+  };
+
   const handleDeleteConversation = (id) => {
-    setConversations((prev) => prev.filter((c) => c.id !== id));
     if (activeConversationId === id) {
+      stopActiveStream();
       setActiveConversationId(null);
     }
+    setConversations((prev) => prev.filter((c) => c.id !== id));
   };
 
   const handleClearChat = () => {
     if (!activeConversationId) return;
-    abortRef.current?.abort();
-    setIsLoading(false);
+    stopActiveStream();
     setConversations((prev) =>
       prev.map((c) => (c.id === activeConversationId ? { ...c, messages: [] } : c))
     );
   };
 
-  const updateAssistantMessage = (convId, msgId, updater) => {
+  const updateAssistantMessage = useCallback((convId, msgId, updater) => {
     setConversations((prev) =>
       prev.map((c) => {
         if (c.id !== convId) return c;
@@ -123,17 +169,17 @@ export default function Home() {
         };
       })
     );
-  };
+  }, []);
 
-  const handleSend = async (explicitText) => {
+  const handleSend = async (explicitText, { baseMessages } = {}) => {
     const question = (explicitText ?? inputValue).trim();
-    if (!question || isLoading) return;
+    if (question.length < 2 || isLoading) return;
 
     setInputValue('');
 
-    // Ensure an active conversation exists
     let convId = activeConversationId;
-    const historySnapshot = messages
+    const sourceMessages = baseMessages ?? messages;
+    const historySnapshot = sourceMessages
       .filter((m) => !m.isError && m.content)
       .slice(-6)
       .map((m) => ({ role: m.role, content: m.content }));
@@ -169,12 +215,16 @@ export default function Home() {
       };
       setConversations((prev) => [newConv, ...prev]);
       setActiveConversationId(convId);
+    } else if (baseMessages) {
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId ? { ...c, messages: [...baseMessages, userMessage, placeholderAssistant] } : c
+        )
+      );
     } else {
       setConversations((prev) =>
         prev.map((c) =>
-          c.id === convId
-            ? { ...c, messages: [...c.messages, userMessage, placeholderAssistant] }
-            : c
+          c.id === convId ? { ...c, messages: [...c.messages, userMessage, placeholderAssistant] } : c
         )
       );
     }
@@ -192,9 +242,10 @@ export default function Home() {
     };
 
     try {
-      await streamQuestion(payload, {
+      const receivedTerminal = await streamQuestion(payload, {
         signal: controller.signal,
         onMetadata: (meta) => {
+          if (abortRef.current !== controller) return;
           setLoadingStage('Generating grounded answer...');
           updateAssistantMessage(convId, assistantMessageId, (m) => ({
             ...m,
@@ -205,12 +256,14 @@ export default function Home() {
           }));
         },
         onDelta: (text) => {
+          if (abortRef.current !== controller) return;
           updateAssistantMessage(convId, assistantMessageId, (m) => ({
             ...m,
             content: (m.content || '') + text,
           }));
         },
         onDone: (final) => {
+          if (abortRef.current !== controller) return;
           updateAssistantMessage(convId, assistantMessageId, (m) => ({
             ...m,
             content: final.answer || m.content,
@@ -225,6 +278,7 @@ export default function Home() {
           }));
         },
         onError: (err) => {
+          if (abortRef.current !== controller) return;
           updateAssistantMessage(convId, assistantMessageId, (m) => ({
             ...m,
             content: err.message || 'Failed to generate an answer.',
@@ -233,17 +287,27 @@ export default function Home() {
           }));
         },
       });
+
+      if (!receivedTerminal && abortRef.current === controller) {
+        updateAssistantMessage(convId, assistantMessageId, (m) => ({
+          ...m,
+          content: m.content || 'The response stream ended unexpectedly. Please try again.',
+          isError: !m.content,
+          isStreaming: false,
+        }));
+      }
     } catch (streamErr) {
-      if (streamErr?.name === 'AbortError') {
+      if (streamErr?.name === 'AbortError' || abortRef.current !== controller) {
         updateAssistantMessage(convId, assistantMessageId, (m) => ({
           ...m,
           content: m.content || 'Generation stopped.',
           isStreaming: false,
         }));
-      } else {
-        // Fallback once to standard POST /api/ask
+      } else if ([404, 405, 501].includes(streamErr?.status)) {
+        // Fall back only when the streaming endpoint itself is unavailable
         try {
           const data = await askQuestion(payload);
+          if (abortRef.current !== controller) return;
           updateAssistantMessage(convId, assistantMessageId, (m) => ({
             ...m,
             content: data.answer,
@@ -257,39 +321,64 @@ export default function Home() {
             isStreaming: false,
           }));
         } catch (err) {
-          const detail =
-            err?.response?.data?.detail ||
-            streamErr?.message ||
-            'Could not connect to the CAMPUSGPT backend. Make sure FastAPI is running on port 8000.';
+          if (abortRef.current !== controller) return;
           updateAssistantMessage(convId, assistantMessageId, (m) => ({
             ...m,
-            content: detail,
+            content: err?.message || 'Could not connect to the CAMPUSGPT backend.',
             isError: true,
             isStreaming: false,
           }));
         }
+      } else {
+        if (streamErr?.status === 0) {
+          setBackendState('offline');
+        }
+        updateAssistantMessage(convId, assistantMessageId, (m) => ({
+          ...m,
+          content:
+            streamErr?.message ||
+            'Could not connect to the CAMPUSGPT backend. Make sure FastAPI is running on port 8000.',
+          isError: true,
+          isStreaming: false,
+        }));
       }
     } finally {
-      setIsLoading(false);
-      abortRef.current = null;
+      if (abortRef.current === controller) {
+        setIsLoading(false);
+        abortRef.current = null;
+      }
     }
   };
 
+  const handleRetry = (failedMessage) => {
+    if (!activeConversationId || isLoading) return;
+    const msgIndex = messages.findIndex((m) => m.id === failedMessage.id);
+    if (msgIndex <= 0) return;
+    const prevUser = messages[msgIndex - 1];
+    if (prevUser?.role !== 'user' || !prevUser.content) return;
+    handleSend(prevUser.content, { baseMessages: messages.slice(0, msgIndex - 1) });
+  };
+
   const handleStop = () => {
-    abortRef.current?.abort();
+    stopActiveStream();
   };
 
   const handleOpenCitation = (citation) => {
-    setActiveCitation(citation);
+    setActiveCitation({ ...citation, requestedAt: Date.now() });
     setPdfOpen(true);
   };
 
   const handleFeedback = async (message, rating) => {
     if (!activeConversationId) return;
+    const isUnvoting = message.feedback === rating;
+    const nextRating = isUnvoting ? null : rating;
+
     updateAssistantMessage(activeConversationId, message.id, (m) => ({
       ...m,
-      feedback: m.feedback === rating ? null : rating,
+      feedback: nextRating,
     }));
+
+    if (isUnvoting) return;
 
     const msgIndex = messages.findIndex((m) => m.id === message.id);
     const prevUser = msgIndex > 0 ? messages[msgIndex - 1] : null;
@@ -313,11 +402,9 @@ export default function Home() {
         onToggleTheme={() => setDarkMode((d) => !d)}
         conversations={conversations}
         activeConversationId={activeConversationId}
+        isLoading={isLoading}
         onNewChat={handleNewChat}
-        onSelectConversation={(id) => {
-          setActiveConversationId(id);
-          setInputValue('');
-        }}
+        onSelectConversation={handleSelectConversation}
         onDeleteConversation={handleDeleteConversation}
         onSelectTopic={(topic) => handleSend(topic.prompt)}
       />
@@ -325,6 +412,8 @@ export default function Home() {
       <main className="flex-1 min-w-0 flex flex-col h-full">
         <Header
           health={health}
+          backendState={backendState}
+          statusRefreshing={statusRefreshing}
           hasMessages={messages.length > 0}
           pdfOpen={pdfOpen}
           onOpenSidebar={() => setSidebarOpen(true)}
@@ -333,8 +422,13 @@ export default function Home() {
           onRefreshHealth={refreshStatus}
         />
 
-        {/* Setup warning banner if backend is degraded */}
-        {health && health.status !== 'ok' && (
+        {backendState === 'offline' && (
+          <div className="shrink-0 px-4 lg:px-6 py-2 bg-rose-500/10 border-b border-rose-500/20 text-[12px] text-rose-800 dark:text-rose-300">
+            <strong>Backend offline:</strong> Start FastAPI in <code className="font-mono">campusgpt/backend</code> on port 8000, then click refresh.
+          </div>
+        )}
+
+        {backendState === 'degraded' && health && (
           <div className="shrink-0 px-4 lg:px-6 py-2 bg-amber-500/10 border-b border-amber-500/20 text-[12px] text-amber-800 dark:text-amber-300">
             <strong>Setup needed:</strong> {health.detail}
           </div>
@@ -348,6 +442,7 @@ export default function Home() {
             onSelectSuggestion={(q) => handleSend(q)}
             onOpenCitation={handleOpenCitation}
             onFeedback={handleFeedback}
+            onRetry={handleRetry}
           />
           <ChatInput
             value={inputValue}
@@ -362,12 +457,22 @@ export default function Home() {
         </div>
       </main>
 
-      <PDFViewer
-        open={pdfOpen}
-        onClose={() => setPdfOpen(false)}
-        documents={documents}
-        activeCitation={activeCitation}
-      />
+      {pdfOpen && (
+        <Suspense
+          fallback={
+            <aside className="fixed inset-0 z-50 xl:static xl:inset-auto xl:z-20 w-full xl:w-[46%] xl:max-w-[680px] shrink-0 flex items-center justify-center bg-slate-100 dark:bg-navy-900 border-l border-slate-200 dark:border-white/[0.08] text-xs text-slate-500 dark:text-slate-400">
+              Loading PDF viewer...
+            </aside>
+          }
+        >
+          <PDFViewer
+            open={pdfOpen}
+            onClose={() => setPdfOpen(false)}
+            documents={documents}
+            activeCitation={activeCitation}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

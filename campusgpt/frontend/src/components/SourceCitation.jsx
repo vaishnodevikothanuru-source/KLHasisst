@@ -121,7 +121,7 @@ export default function SourceCitation({
                     [{idx + 1}] {src.document} — Page {src.page} • {src.section}
                   </span>
                   <span className="font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
-                    Semantic: {src.semantic_score?.toFixed(2)} | BM25: {src.bm25_score?.toFixed(2)} | RRF: {src.rrf_score?.toFixed(4)}
+                    Semantic: {Number.isFinite(src.semantic_score) ? src.semantic_score.toFixed(2) : '—'} | BM25: {Number.isFinite(src.bm25_score) ? src.bm25_score.toFixed(2) : '—'} | RRF: {Number.isFinite(src.rrf_score) ? src.rrf_score.toFixed(4) : '—'}
                   </span>
                 </div>
                 <pre className="whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-slate-600 dark:text-slate-300 max-h-48 overflow-y-auto">

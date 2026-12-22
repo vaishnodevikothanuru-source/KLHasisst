@@ -75,8 +75,20 @@
   @apply px-1.5 py-0.5 rounded bg-slate-100 dark:bg-navy-800 text-violet-700 dark:text-violet-300 font-mono text-[12.5px];
 }
 
+.campus-prose pre {
+  @apply my-3 p-3.5 rounded-xl bg-slate-900 text-slate-100 overflow-x-auto border border-white/10;
+}
+
+.campus-prose pre code {
+  @apply p-0 bg-transparent text-slate-100 text-[12.5px];
+}
+
+.campus-prose a {
+  @apply text-violet-600 dark:text-violet-400 underline underline-offset-2 hover:text-violet-500;
+}
+
 .campus-prose table {
-  @apply w-full border-collapse my-3 text-[13px] overflow-hidden rounded-lg border border-slate-200 dark:border-white/10;
+  @apply w-full border-collapse text-[13px] rounded-lg border border-slate-200 dark:border-white/10;
 }
 
 .campus-prose thead {

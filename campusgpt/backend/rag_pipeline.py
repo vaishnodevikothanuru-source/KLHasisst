@@ -27,7 +27,20 @@ except ImportError:  # pragma: no cover
     types = None  # type: ignore[assignment]
 
 
+_FOLLOW_UP_MARKER = "FOLLOW_UPS:"
 _FOLLOW_UP_LINE_RE = re.compile(r"\n?FOLLOW_UPS:\s*(\[.*?\])\s*$", re.DOTALL)
+
+
+def _safe_stream_end(collected: str) -> int:
+    """Return the index up to which streamed text is safe to emit without leaking FOLLOW_UPS:."""
+    marker_pos = collected.find(_FOLLOW_UP_MARKER)
+    if marker_pos != -1:
+        return marker_pos
+    max_prefix = min(len(_FOLLOW_UP_MARKER) - 1, len(collected))
+    for length in range(max_prefix, 0, -1):
+        if collected.endswith(_FOLLOW_UP_MARKER[:length]):
+            return len(collected) - length
+    return len(collected)
 
 
 def _extract_follow_ups(raw_text: str) -> tuple[str, list[str]]:
@@ -124,7 +137,7 @@ class RAGPipeline:
         return result
 
     def _is_not_available_answer(self, answer: str) -> bool:
-        norm = answer.strip().lower().rstrip(".")
+        norm = answer.strip().strip('"\'*_`').strip().lower().rstrip(".")
         target = NOT_AVAILABLE_MESSAGE.strip().lower().rstrip(".")
         return norm == target or norm.startswith(target)
 
@@ -231,53 +244,53 @@ class RAGPipeline:
             )
             return
 
-        k = top_k or settings.retrieval_top_k
-        t0 = time.perf_counter()
-        retrieved = self.retriever.retrieve(question, top_k=k, document_filter=document_filter)
-        retrieval_ms = round((time.perf_counter() - t0) * 1000, 1)
+        try:
+            k = top_k or settings.retrieval_top_k
+            t0 = time.perf_counter()
+            retrieved = self.retriever.retrieve(question, top_k=k, document_filter=document_filter)
+            retrieval_ms = round((time.perf_counter() - t0) * 1000, 1)
 
-        strength, evidence_note, below_threshold = assess_evidence_strength(
-            retrieved,
-            min_relevance_score=settings.min_relevance_score,
-        )
+            strength, evidence_note, below_threshold = assess_evidence_strength(
+                retrieved,
+                min_relevance_score=settings.min_relevance_score,
+            )
 
-        if below_threshold:
+            if below_threshold:
+                yield sse(
+                    {
+                        "type": "done",
+                        "answer": NOT_AVAILABLE_MESSAGE,
+                        "sources": [],
+                        "evidence_strength": "none",
+                        "evidence_note": evidence_note,
+                        "follow_up_questions": [],
+                        "out_of_scope": True,
+                        "model_used": "retrieval-gate",
+                        "retrieval_time_ms": retrieval_ms,
+                        "generation_time_ms": 0.0,
+                    }
+                )
+                return
+
+            client = self._get_gemini_client()
+            citations = _build_citations(retrieved)
             yield sse(
                 {
-                    "type": "done",
-                    "answer": NOT_AVAILABLE_MESSAGE,
-                    "sources": [],
-                    "evidence_strength": "none",
+                    "type": "metadata",
+                    "sources": [c.model_dump() for c in citations],
+                    "evidence_strength": strength,
                     "evidence_note": evidence_note,
-                    "follow_up_questions": [],
-                    "out_of_scope": True,
-                    "model_used": "retrieval-gate",
                     "retrieval_time_ms": retrieval_ms,
-                    "generation_time_ms": 0.0,
                 }
             )
-            return
 
-        citations = _build_citations(retrieved)
-        yield sse(
-            {
-                "type": "metadata",
-                "sources": [c.model_dump() for c in citations],
-                "evidence_strength": strength,
-                "evidence_note": evidence_note,
-                "retrieval_time_ms": retrieval_ms,
-            }
-        )
+            prompt = build_rag_prompt(
+                question=question,
+                chunks=[r.chunk for r in retrieved],
+                history=history,
+                include_follow_ups=True,
+            )
 
-        prompt = build_rag_prompt(
-            question=question,
-            chunks=[r.chunk for r in retrieved],
-            history=history,
-            include_follow_ups=True,
-        )
-
-        try:
-            client = self._get_gemini_client()
             t1 = time.perf_counter()
             collected = ""
             sent_len = 0
@@ -296,9 +309,8 @@ class RAGPipeline:
                 if not chunk_text:
                     continue
                 collected += chunk_text
-                # Hold back trailing FOLLOW_UPS marker from live token stream
-                marker_pos = collected.find("FOLLOW_UPS:")
-                safe_end = marker_pos if marker_pos != -1 else len(collected)
+                # Hold back full or partial trailing FOLLOW_UPS: marker from live stream
+                safe_end = _safe_stream_end(collected)
                 if safe_end > sent_len:
                     delta = collected[sent_len:safe_end]
                     sent_len = safe_end

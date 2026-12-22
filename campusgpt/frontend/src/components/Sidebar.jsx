@@ -34,6 +34,7 @@ export default function Sidebar({
   onToggleTheme,
   conversations,
   activeConversationId,
+  isLoading = false,
   onNewChat,
   onSelectConversation,
   onDeleteConversation,
@@ -50,7 +51,7 @@ export default function Sidebar({
       )}
 
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-[276px] shrink-0 flex flex-col
+        className={`fixed lg:static inset-y-0 left-0 z-40 w-[272px] shrink-0 flex flex-col
           bg-white dark:bg-navy-900 border-r border-slate-200 dark:border-white/[0.07]
           transition-transform duration-200 ease-out
           ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
@@ -112,13 +113,15 @@ export default function Sidebar({
                   <button
                     key={topic.id}
                     type="button"
+                    disabled={isLoading}
                     onClick={() => {
                       onSelectTopic(topic);
                       onClose?.();
                     }}
                     className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[13px] font-medium
                       text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white
-                      hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors group"
+                      hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-50 disabled:cursor-not-allowed
+                      transition-colors group"
                   >
                     <Icon className="w-4 h-4 shrink-0 text-slate-400 dark:text-slate-500 group-hover:text-violet-500 dark:group-hover:text-violet-400 transition-colors" />
                     <span className="truncate">{topic.label}</span>
@@ -167,8 +170,9 @@ export default function Sidebar({
                           e.stopPropagation();
                           onDeleteConversation(conv.id);
                         }}
-                        className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-500/15 hover:text-rose-500 transition-all"
+                        className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 p-1 rounded hover:bg-rose-500/15 hover:text-rose-500 transition-all"
                         aria-label="Delete conversation"
+                        title="Delete conversation"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>

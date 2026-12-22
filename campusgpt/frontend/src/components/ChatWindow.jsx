@@ -10,11 +10,30 @@ export default function ChatWindow({
   onSelectSuggestion,
   onOpenCitation,
   onFeedback,
+  onRetry,
 }) {
+  const scrollContainerRef = useRef(null);
   const bottomRef = useRef(null);
+  const shouldAutoScrollRef = useRef(true);
+  const prevCountRef = useRef(messages.length);
+
+  const handleScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    shouldAutoScrollRef.current = distanceFromBottom < 120;
+  };
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const isNewMessage = messages.length !== prevCountRef.current;
+    prevCountRef.current = messages.length;
+
+    if (isNewMessage || shouldAutoScrollRef.current) {
+      bottomRef.current?.scrollIntoView({
+        behavior: isNewMessage ? 'smooth' : 'auto',
+        block: 'end',
+      });
+    }
   }, [messages, isLoading]);
 
   if (messages.length === 0) {
@@ -26,7 +45,11 @@ export default function ChatWindow({
   }
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 lg:px-6 py-6">
+    <div
+      ref={scrollContainerRef}
+      onScroll={handleScroll}
+      className="flex-1 overflow-y-auto px-4 lg:px-6 py-6"
+    >
       <div className="max-w-3xl mx-auto space-y-6">
         {messages.map((msg) => (
           <MessageBubble
@@ -35,6 +58,7 @@ export default function ChatWindow({
             onOpenCitation={onOpenCitation}
             onAskFollowUp={onSelectSuggestion}
             onFeedback={onFeedback}
+            onRetry={onRetry}
           />
         ))}
         {isLoading && messages[messages.length - 1]?.role !== 'assistant' && (

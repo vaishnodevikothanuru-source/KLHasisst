@@ -22,14 +22,13 @@ export default function SuggestedQuestions({ onSelect }) {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {SUGGESTED_QUESTIONS.map((item, idx) => (
+        {SUGGESTED_QUESTIONS.map((item) => (
           <button
             key={item.question}
             type="button"
             onClick={() => onSelect(item.question)}
-            className={`group text-left p-4 rounded-2xl glass-panel hover:border-violet-500/40
-              hover:shadow-glow transition-all duration-200 flex flex-col justify-between gap-3
-              ${idx === 4 ? 'sm:col-span-2 lg:col-span-1' : ''}`}
+            className="group text-left p-4 rounded-2xl glass-panel hover:border-violet-500/40
+              hover:shadow-glow transition-all duration-200 flex flex-col justify-between gap-3"
           >
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">

@@ -8,6 +8,7 @@ import time
 from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -125,7 +126,7 @@ def list_documents() -> DocumentsResponse:
                 page_count=_get_page_count(pdf_path),
                 chunk_count=count,
                 indexed=count > 0,
-                url=f"/api/documents/{pdf_path.name}",
+                url=f"/api/documents/{quote(pdf_path.name)}",
             )
         )
 
@@ -145,7 +146,7 @@ def serve_document(filename: str) -> FileResponse:
 
     pdf_path = (settings.data_dir / safe_name).resolve()
     data_root = settings.data_dir.resolve()
-    if data_root not in pdf_path.parents or not pdf_path.exists():
+    if data_root not in pdf_path.parents or not pdf_path.is_file():
         raise HTTPException(status_code=404, detail=f"Document '{safe_name}' not found.")
 
     return FileResponse(
